@@ -8,15 +8,24 @@ Examples:
 
 import argparse
 import sys
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from uuid import uuid4
+
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from langgraph.types import Command
 
-from src.utils.config import MAX_ANALYSTS, MAX_NUM_TURNS, require_api_keys
+from src.utils.config import MAX_ANALYSTS, MAX_NUM_TURNS, checkpoint_serializer, require_api_keys
 
 
 def _parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Run the LangGraph research assistant.")
-    parser.add_argument("--topic", required=True, help="Research topic to investigate.")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--resume", metavar="ID", help="Continue a saved thread for the selected graph.")
+    action.add_argument("--topic", help="Research topic to investigate.")
     parser.add_argument("--max-analysts", type=int, default=MAX_ANALYSTS, help="Number of analyst personas to generate.")
     parser.add_argument(
         "--graph",
@@ -25,10 +34,15 @@ def _parse_args(argv=None):
         help="Which graph to run (default: deep_agent).",
     )
     parser.add_argument("--max-turns", type=int, default=MAX_NUM_TURNS, help="Max interview turns per analyst.")
-    parser.add_argument("--thread-id", default="research-cli-1", help="Thread ID for the graph run.")
+    parser.add_argument("--thread-id", help="Thread ID for the graph run.")
     parser.add_argument("--output", default=None, help="Optional path to save the final Markdown report.")
     args = parser.parse_args(argv)
-    if not args.topic.strip():
+    if args.resume is not None and (args.thread_id is not None or not args.resume.strip()):
+        parser.error("--resume requires a saved ID and cannot be combined with --thread-id")
+    if args.thread_id is not None and not args.thread_id.strip():
+        parser.error("--thread-id cannot be blank")
+    args.thread_id = args.resume or args.thread_id or uuid4().hex
+    if args.topic is not None and not args.topic.strip():
         parser.error("--topic cannot be blank")
     if args.max_analysts < 1:
         parser.error("--max-analysts must be positive")
@@ -61,29 +75,48 @@ def _invoke_with_resume(graph, initial_state, config):
     return result
 
 
-def _run_deep_agent(topic: str, max_analysts: int, max_turns: int, thread_id: str):
-    from src.deep_agent import graph
-
-    initial_state = {"topic": topic, "max_analysts": max_analysts, "max_num_turns": max_turns}
+def _run_graph(builder, name, initial_state, thread_id):
+    path = Path(os.getenv("RESAGE_DB", ".resage/checkpoints.sqlite3")).expanduser()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = {
-        "configurable": {"thread_id": thread_id},
-        "run_name": f"deep-agent-cli: {topic[:50]}",
-        "tags": ["cli", "deep_agent"],
+        "configurable": {"thread_id": f"{name}:{thread_id}"},
+        "tags": ["cli", name],
     }
-    final_state = _invoke_with_resume(graph, initial_state, config)
-    return final_state.get("final_report", "")
+    with closing(sqlite3.connect(path, check_same_thread=False)) as connection:
+        saver = SqliteSaver(connection, serde=checkpoint_serializer())
+        graph = builder.compile(checkpointer=saver)
+        snapshot = graph.get_state(config)
+        if initial_state["topic"] is None:
+            if not snapshot.created_at:
+                raise ValueError(f"No saved {name} run for {thread_id}.")
+            if not snapshot.next:
+                return snapshot.values
+            topic = snapshot.values.get("topic", "resume")
+            initial_state = None
+            if snapshot.interrupts:
+                feedback = _prompt_for_feedback(snapshot.interrupts[0].value)
+                initial_state = Command(resume=feedback)
+        else:
+            if snapshot.created_at:
+                raise ValueError(f"Thread already exists. Use --resume {thread_id} or a new ID.")
+            topic = initial_state["topic"]
+        config["run_name"] = f"{name.replace('_', '-')}-cli: {topic[:50]}"
+        print(f"Thread ID: {thread_id}", file=sys.stderr)
+        return _invoke_with_resume(graph, initial_state, config)
 
 
-def _run_create_analysts(topic: str, max_analysts: int, thread_id: str):
-    from src.agent import graph
+def _run_deep_agent(topic, max_analysts, max_turns, thread_id):
+    from src.deep_agent import builder
 
-    initial_state = {"topic": topic, "max_analysts": max_analysts}
-    config = {
-        "configurable": {"thread_id": thread_id},
-        "run_name": f"create-analysts-cli: {topic[:50]}",
-        "tags": ["cli", "create_analysts"],
-    }
-    final_state = _invoke_with_resume(graph, initial_state, config)
+    state = {"topic": topic, "max_analysts": max_analysts, "max_num_turns": max_turns}
+    return _run_graph(builder, "deep_agent", state, thread_id)["final_report"]
+
+
+def _run_create_analysts(topic, max_analysts, thread_id):
+    from src.agent import builder
+
+    state = {"topic": topic, "max_analysts": max_analysts}
+    final_state = _run_graph(builder, "create_analysts", state, thread_id)
     analysts = final_state.get("analysts", [])
     lines = ["# Analysts", ""]
     for i, analyst in enumerate(analysts, 1):

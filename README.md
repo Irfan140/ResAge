@@ -33,7 +33,7 @@ Everything is orchestrated as explicit LangGraph state machines, and every run i
 - **Grounded answers** — one Tavily search per interview turn; expert answers cite sources.
 - **Map-reduce reporting** — per-analyst sections reduced into body, intro, conclusion, and final assembly.
 - **LangSmith tracing** — every CLI run appears in your dashboard with a topic-based run name and tags.
-- **Zero-config checkpointing** — in-memory checkpointer with project types registered, so interrupt/resume works out of the box.
+- **Zero-config checkpointing** — the CLI saves progress in SQLite across restarts.
 
 ---
 
@@ -161,15 +161,29 @@ Press **Enter** to approve, or type feedback (e.g. `add a legal perspective`) to
 
 ---
 
+## Resume a run
+
+The CLI prints a thread ID when starting. Give it a memorable ID or use the generated one.
+
+```bash
+uv run python main.py --topic "Urban cooling" --thread-id cooling
+uv run python main.py --resume cooling --output report.md
+```
+
+Use the same working directory and graph, including `--graph create_analysts` for analyst-only runs. Completed threads return their saved output. An interrupted step may repeat API calls. Run only one process per thread at a time.
+
+Checkpoints include research content in plaintext. Keep `.resage/checkpoints.sqlite3` private or set `RESAGE_DB` to a trusted local path. The Python graph exports use in-memory storage by default.
+
 ## CLI Reference
 
 | Flag | Required | Default | Description |
 |---|---|---|---|
-| `--topic` | Yes | — | Research topic to investigate |
+| `--topic` | New runs | — | Research topic to investigate |
 | `--max-analysts` | No | `3` | Number of analyst personas |
 | `--graph` | No | `deep_agent` | `deep_agent` (full report) or `create_analysts` (personas only) |
 | `--max-turns` | No | `2` | Max interview turns per analyst |
-| `--thread-id` | No | `research-cli-1` | Checkpoint thread for the run |
+| `--thread-id` | No | Generated UUID | Checkpoint thread for the run |
+| `--resume ID` | Saved runs | — | Resume a thread using its original graph and saved settings |
 | `--output` | No | — | Save the final Markdown report to this path |
 
 ---
@@ -220,14 +234,12 @@ With LangSmith variables set, no code changes are needed — tracing is automati
 - Analyst generation requires an OpenAI key. Full reports also require a Tavily key and make multiple API calls.
 - Report quality depends on topic specificity and Tavily result quality.
 - Analyst personas are generic (`Agent 1…N`) by design — depth comes from roles/descriptions, not names.
-- Checkpoints are in-memory: each CLI invocation starts fresh (no cross-run resume).
 - Generated reports are research drafts — review before business, academic, legal, medical, or financial use.
 
 ---
 
 ## Future Improvements
 
-- Persistent checkpointer (SQLite/Postgres) for cross-run resume.
 - Automated tests for routing, name genericization, and report assembly.
 - Persisted run history and report library.
 - Streamlit or FastAPI interface for non-technical users.

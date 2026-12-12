@@ -1,4 +1,5 @@
 import unittest
+import tempfile
 from unittest.mock import patch
 
 from langchain.messages import AIMessage
@@ -6,10 +7,30 @@ from langsmith import tracing_context
 from src.utils.nodes import search_web
 from src.utils.objects import Analyst, Perspectives
 from src.utils.states import SearchQuery
-from main import _run_deep_agent
+from main import _run_deep_agent, _run_create_analysts
 
 
 class GraphTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict("os.environ", RESAGE_DB=f"{folder}/runs.db"))
+        self.enterContext(tracing_context(enabled=False))
+
+    @patch("src.utils.nodes.get_llm")
+    def test_resume_across_connections(self, model):
+        analyst = Analyst(name="Lee", role="Researcher", description="Focus", affiliation="Lab")
+        generate = model.return_value.with_structured_output.return_value.invoke
+        generate.return_value = Perspectives(analysts=[analyst])
+        with patch("builtins.input", side_effect=EOFError), self.assertRaises(EOFError):
+            _run_create_analysts("topic", 1, "saved")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            _run_create_analysts("different", 1, "saved")
+        with patch("builtins.input", return_value=""):
+            report = _run_create_analysts(None, 1, "saved")
+        self.assertIn("Agent 1", report)
+        self.assertEqual(_run_create_analysts(None, 1, "saved"), report)
+        generate.assert_called_once()
+
     @patch("builtins.input", return_value="")
     @patch("src.utils.nodes.get_search")
     @patch("src.utils.nodes.get_llm")

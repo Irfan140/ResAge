@@ -47,13 +47,17 @@ MAX_ANALYSTS = _get_int("MAX_ANALYSTS", 3)
 _MSGPACK_ALLOWLIST = [("src.utils.objects", "Analyst")]
 
 
+def checkpoint_serializer():
+    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+    return JsonPlusSerializer(allowed_msgpack_modules=_MSGPACK_ALLOWLIST)
+
+
 def make_checkpointer():
     """Build an in-memory checkpointer with our state types registered."""
     from langgraph.checkpoint.memory import InMemorySaver
-    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
-    serde = JsonPlusSerializer(allowed_msgpack_modules=_MSGPACK_ALLOWLIST)
-    return InMemorySaver(serde=serde)
+    return InMemorySaver(serde=checkpoint_serializer())
 
 
 def require_api_keys(*, web_search: bool = True) -> None:
