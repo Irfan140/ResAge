@@ -256,3 +256,9 @@ With LangSmith variables set, no code changes are needed — tracing is automati
 ## License
 
 MIT. Use it, extend it, and build on it.
+
+## Token usage and cost
+
+The CLI records reported input and output tokens in SQLite and prints cumulative estimates to stderr at the end of each session, including graceful interruptions. Estimates exclude Tavily and calls without usage metadata. A hard stop can lose the current session's usage.
+
+Default text rates follow [OpenAI's GPT-4o pricing](https://developers.openai.com/api/docs/models/gpt-4o). For other models, set `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The optional `CACHED_INPUT_USD_PER_MILLION` defaults to the standard input rate for custom models. Unpriced calls make the total cost unavailable.

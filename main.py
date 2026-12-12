@@ -14,7 +14,9 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
+from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langgraph.checkpoint.sqlite import SqliteSaver
+from src.utils.usage import record_usage
 
 from langgraph.types import Command
 
@@ -102,7 +104,14 @@ def _run_graph(builder, name, initial_state, thread_id):
             topic = initial_state["topic"]
         config["run_name"] = f"{name.replace('_', '-')}-cli: {topic[:50]}"
         print(f"Thread ID: {thread_id}", file=sys.stderr)
-        return _invoke_with_resume(graph, initial_state, config)
+        usage = UsageMetadataCallbackHandler()
+        config["callbacks"] = [usage]
+        try:
+            return _invoke_with_resume(graph, initial_state, config)
+        finally:
+            summary = record_usage(connection, config["configurable"]["thread_id"], usage.usage_metadata)
+            if summary:
+                print(summary, file=sys.stderr)
 
 
 def _run_deep_agent(topic, max_analysts, max_turns, thread_id):
