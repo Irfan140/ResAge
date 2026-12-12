@@ -1,3 +1,5 @@
+import re
+
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
 from src.utils.objects import Perspectives, Analyst
 from src.utils.models import llm
@@ -267,20 +269,12 @@ def write_conclusion(state: ResearchGraphState):
     return {"conclusion": conclusion.content}
 
 def finalize_report(state: ResearchGraphState):
-    """ The is the "reduce" step where we gather all the sections, combine them, and reflect on them to write the intro/conclusion """
-    # Save full final report
-    content = state["content"]
-    if content.startswith("## Insights"):
-        content = content.strip("## Insights")
-    if "## Sources" in content:
-        try:
-            content, sources = content.split("\n## Sources\n")
-        except:
-            sources = None
-    else:
-        sources = None
-
-    final_report = state["introduction"] + "\n\n---\n\n" + content + "\n\n---\n\n" + state["conclusion"]
-    if sources is not None:
-        final_report += "\n\n## Sources\n" + sources
+    """Move the consolidated sources after the conclusion."""
+    content = re.sub(r"\A## Insights[ \t]*\r?\n", "", state["content"])
+    parts = re.split(r"(?m)^## Sources[ \t]*\r?$", content, maxsplit=1)
+    final_report = "\n\n---\n\n".join(
+        [state["introduction"], parts[0].strip(), state["conclusion"]]
+    )
+    if len(parts) == 2 and parts[1].strip():
+        final_report += "\n\n## Sources\n" + parts[1].strip()
     return {"final_report": final_report}
