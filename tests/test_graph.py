@@ -68,3 +68,25 @@ class GraphTests(unittest.TestCase):
         search.return_value.invoke.return_value = {"error": "unavailable"}
         with self.assertRaisesRegex(RuntimeError, "Tavily"):
             search_web({"messages": []})
+
+    @patch("sys.stderr", new_callable=StringIO)
+    @patch("builtins.input", return_value="")
+    @patch("src.utils.nodes.get_search")
+    @patch("src.utils.nodes.get_llm")
+    def test_resume_failed_search(self, model, search, approve, stderr):
+        analyst = Analyst(name="Lee", role="Researcher", description="Focus", affiliation="Lab")
+        model.return_value.with_structured_output.return_value.invoke.side_effect = [
+            Perspectives(analysts=[analyst]), SearchQuery(search_query="topic"),
+            SearchQuery(search_query="topic"),
+        ]
+        model.return_value.invoke.side_effect = lambda messages: AIMessage(content="Text")
+        search.return_value.invoke.side_effect = [
+            {"error": ValueError("Error 401: denied")},
+            {"results": [{"url": "url", "content": "data"}]},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "401"):
+            _run_deep_agent("topic", 1, 1, "retry")
+        report = _run_deep_agent(None, 3, 3, "retry")
+        self.assertIn("Text", report)
+        approve.assert_called_once()
+        self.assertEqual(search.return_value.invoke.call_count, 2)

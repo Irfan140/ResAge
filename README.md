@@ -242,7 +242,6 @@ With LangSmith variables set, no code changes are needed — tracing is automati
 
 ## Future Improvements
 
-- Automated tests for routing, name genericization, and report assembly.
 - Persisted run history and report library.
 - Streamlit or FastAPI interface for non-technical users.
 
@@ -264,3 +263,7 @@ MIT. Use it, extend it, and build on it.
 The CLI records reported input and output tokens in SQLite and prints cumulative estimates to stderr at the end of each session, including graceful interruptions. Estimates exclude Tavily and calls without usage metadata. A hard stop can lose the current session's usage.
 
 Default text rates follow [OpenAI's GPT-4o pricing](https://developers.openai.com/api/docs/models/gpt-4o). For other models, set `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The optional `CACHED_INPUT_USD_PER_MILLION` defaults to the standard input rate for custom models. Unpriced calls make the total cost unavailable.
+
+## Tests
+
+Run `uv sync --locked` and `uv run --no-sync python -m unittest discover -v`. GitHub Actions runs the offline tests and checks CLI startup on pushes and pull requests. Tests use temporary databases and mocked providers. They require no API keys.

@@ -1226,7 +1226,7 @@ requires-dist = [
     { name = "langchain-tavily", specifier = ">=0.2.18" },
     { name = "langgraph", specifier = ">=1.2.11" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=3.2.0" },
-    { name = "langgraph-cli", extras = ["inemem", "inmem"], specifier = ">=0.4.31" },
+    { name = "langgraph-cli", extras = ["inmem"], specifier = ">=0.4.31" },
     { name = "langsmith", specifier = ">=0.12.1" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "rich", specifier = ">=15.0.0" },
