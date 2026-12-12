@@ -101,22 +101,29 @@ def main(argv=None) -> int:
 
     try:
         require_api_keys(web_search=args.graph == "deep_agent")
-    except RuntimeError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        if args.graph == "create_analysts":
+            report = _run_create_analysts(args.topic, args.max_analysts, args.thread_id)
+        else:
+            report = _run_deep_agent(args.topic, args.max_analysts, args.max_turns, args.thread_id)
+
+        if args.output:
+            with open(args.output, "w", encoding="utf-8") as fh:
+                fh.write(report)
+            print(f"Report saved to {args.output}")
+        else:
+            print(report)
+
+    except (KeyboardInterrupt, EOFError):
+        print("\nRun interrupted.", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        from openai import OpenAIError
+
+        if isinstance(exc, OpenAIError):
+            print(f"OpenAI request failed ({type(exc).__name__}).", file=sys.stderr)
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
         return 1
-
-    if args.graph == "create_analysts":
-        report = _run_create_analysts(args.topic, args.max_analysts, args.thread_id)
-    else:
-        report = _run_deep_agent(args.topic, args.max_analysts, args.max_turns, args.thread_id)
-
-    if args.output:
-        with open(args.output, "w", encoding="utf-8") as fh:
-            fh.write(report)
-        print(f"Report saved to {args.output}")
-    else:
-        print(report)
-
     return 0
 
 
