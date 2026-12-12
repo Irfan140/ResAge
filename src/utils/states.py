@@ -12,17 +12,20 @@ class GenerateAnalystsState(TypedDict):
     human_analyst_feedback: NotRequired[Optional[str]] # Human feedback
     analysts: NotRequired[List[Analyst]] # Analyst asking questions
 
-class InterviewState(MessagesState):
+class InterviewOutput(TypedDict):
+    sections: list[str]
+
+class InterviewState(MessagesState, InterviewOutput):
     max_num_turns: int # Number turns of conversation
     context: Annotated[list, operator.add] # Source docs
     analyst: Analyst # Analyst asking questions
     interview: str # Interview transcript
-    sections: list # Final key we duplicate in outer state for Send() API
 
 class SearchQuery(BaseModel):
-    search_query: str = Field(None, description="Search query for retrieval.")
+    search_query: str = Field(description="Search query for retrieval.")
 
 class ResearchGraphState(TypedDict):
+    max_num_turns: NotRequired[int]
     topic: str # Research topic
     max_analysts: int # Number of analysts
     human_analyst_feedback: NotRequired[Optional[str]] # Human feedback

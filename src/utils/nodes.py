@@ -1,7 +1,9 @@
+import re
+from html import escape
+
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
 from src.utils.objects import Perspectives, Analyst
-from src.utils.models import llm
-from src.utils.config import TAVILY_MAX_RESULTS
+from src.utils.models import get_llm, get_search
 from langchain.messages import SystemMessage, HumanMessage
 from src.utils.prompts import (
     analyst_instructions,
@@ -13,7 +15,6 @@ from src.utils.prompts import (
     search_instructions,
 )
 from langchain_core.messages import get_buffer_string
-from langchain_tavily import TavilySearch
 from langgraph.types import interrupt
 
 
@@ -52,9 +53,12 @@ def _genericize_analyst(analyst, index: int):
             replacements.add(f"{title}. {surname}")
             replacements.add(f"{title} {surname}")
 
-    for old in sorted(replacements, key=len, reverse=True):
-        if old:
-            description = description.replace(old, new_name)
+    # Match whole names once so "Li" leaves "Linux" intact and "Agent"
+    # cannot replace text introduced by a previous substitution.
+    if old_name.strip():
+        names = sorted(replacements, key=len, reverse=True)
+        pattern = r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)"
+        description = re.sub(pattern, new_name, description)
 
     return analyst.model_copy(update={"name": new_name, "description": description})
 
@@ -68,7 +72,7 @@ def create_analysts(state: GenerateAnalystsState):
     human_analyst_feedback=state.get('human_analyst_feedback', '')
 
     # Enforce structured output
-    structured_llm = llm.with_structured_output(Perspectives)
+    structured_llm = get_llm().with_structured_output(Perspectives)
 
     # System message
     system_message = analyst_instructions.format(topic=topic,
@@ -78,11 +82,14 @@ def create_analysts(state: GenerateAnalystsState):
     # Generate question 
     analysts = structured_llm.invoke([SystemMessage(content=system_message)]+[HumanMessage(content="Generate the set of analysts.")])
 
+    if not analysts or not analysts.analysts:
+        raise ValueError("The model returned no analysts. Try again with a more specific topic.")
+
     # Use generic sequential names instead of LLM-generated ones
     # (descriptions are updated to match, so no stale names leak through)
     named_analysts = [
         _genericize_analyst(analyst, i)
-        for i, analyst in enumerate(analysts.analysts)
+        for i, analyst in enumerate(analysts.analysts[:max_analysts])
     ]
 
     # Write the list of analysis to state
@@ -129,7 +136,7 @@ def generate_question(state: InterviewState):
 
     # Generate question
     system_message = question_instructions.format(goals=analyst.persona)
-    question = llm.invoke([SystemMessage(content=system_message)]+messages)
+    question = get_llm().invoke([SystemMessage(content=system_message)]+messages)
 
     # Write messages to state
     return {"messages": [question]}
@@ -150,15 +157,18 @@ def write_section(state: InterviewState):
     """ Node to answer a question """
     # Get state
     interview = state["interview"]
-    context = state["context"]
+    context = "\n\n---\n\n".join(dict.fromkeys(state["context"]))
     analyst = state["analyst"]
 
     if isinstance(analyst, dict):
             analyst = Analyst.model_validate(analyst)
 
-    # Write section using either the gathered source docs from interview (context) or the interview itself (interview)
     system_message = section_writer_instructions.format(focus=analyst.description)
-    section = llm.invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Use this source to write your section: {context}")])
+    request = HumanMessage(content=(
+        "Use the interview to identify key findings. Cite only the source documents.\n\n"
+        f"Interview\n{interview}\n\nSource documents\n{context}"
+    ))
+    section = get_llm().invoke([SystemMessage(content=system_message), request])
 
     # Append it to state
     return {"sections": [section.content]}
@@ -170,14 +180,14 @@ def generate_answer(state: InterviewState):
     # Get state
     analyst = state["analyst"]
     messages = state["messages"]
-    context = state["context"]
+    context = "\n\n---\n\n".join(dict.fromkeys(state["context"]))
 
     if isinstance(analyst, dict):
             analyst = Analyst.model_validate(analyst)
 
     # Answer question
     system_message = answer_instructions.format(goals=analyst.persona, context=context)
-    answer = llm.invoke([SystemMessage(content=system_message)]+messages)
+    answer = get_llm().invoke([SystemMessage(content=system_message)]+messages)
 
     # Name the message as coming from the expert
     answer.name = "expert"
@@ -185,7 +195,6 @@ def generate_answer(state: InterviewState):
     # Append it to state
     return {"messages": [answer]}
 
-tavily_search = TavilySearch(max_results=TAVILY_MAX_RESULTS)
 
 search_instructions_system_message = SystemMessage(content=search_instructions)
 
@@ -193,27 +202,25 @@ def _run_tavily_search(state: InterviewState):
     """ Shared web-search implementation used by both parallel search nodes. """
 
     # Search query
-    structured_llm = llm.with_structured_output(SearchQuery)
+    structured_llm = get_llm().with_structured_output(SearchQuery)
     search_query = structured_llm.invoke([search_instructions_system_message]+state['messages'])
 
-    # Search
-    data = tavily_search.invoke({"query": search_query.search_query})
-    if isinstance(data, dict):
-        search_docs = data.get("results", [])
-    elif isinstance(data, list):
-        search_docs = data
-    else:
-        search_docs = []
+    if not search_query or not search_query.search_query.strip():
+        raise ValueError("The model returned an empty search query.")
+    data = get_search().invoke({"query": search_query.search_query.strip()})
+    results = data.get("results") if isinstance(data, dict) else data
+    if not isinstance(results, list):
+        raise RuntimeError("Tavily did not return a list of search results.")
 
-     # Format
-    formatted_search_docs = "\n\n---\n\n".join(
-        [
-            f'<Document href="{doc.get("url", "")}"/>\n{doc.get("content", "")}\n</Document>'
-            for doc in search_docs
-        ]
-    )
+    documents = []
+    for result in results:
+        if not isinstance(result, dict) or not result.get("url") or not result.get("content"):
+            continue
+        url = escape(result["url"])
+        content = escape(result["content"], quote=False)
+        documents.append(f'<Document href="{url}">\n{content}\n</Document>')
+    return {"context": documents}
 
-    return {"context": [formatted_search_docs]}
 
 # nodes (kept as two names so the interview graph can fan out parallel retrieval)
 def search_web(state: InterviewState):
@@ -234,7 +241,7 @@ def write_report(state: ResearchGraphState):
 
     # Summarize the sections into a final report
     system_message = report_writer_instructions.format(topic=topic, context=formatted_str_sections)
-    report = llm.invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Write a report based upon these memos.")])
+    report = get_llm().invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Write a report based upon these memos.")])
     return {"content": report.content}
 
 def write_introduction(state: ResearchGraphState):
@@ -248,7 +255,7 @@ def write_introduction(state: ResearchGraphState):
     # Summarize the sections into a final report
 
     instructions = intro_conclusion_instructions.format(topic=topic, formatted_str_sections=formatted_str_sections)
-    intro = llm.invoke([instructions]+[HumanMessage(content=f"Write the report introduction")])
+    intro = get_llm().invoke([instructions]+[HumanMessage(content=f"Write the report introduction")])
     return {"introduction": intro.content}
 
 def write_conclusion(state: ResearchGraphState):
@@ -263,24 +270,16 @@ def write_conclusion(state: ResearchGraphState):
     # Summarize the sections into a final report
 
     instructions = intro_conclusion_instructions.format(topic=topic, formatted_str_sections=formatted_str_sections)
-    conclusion = llm.invoke([instructions]+[HumanMessage(content=f"Write the report conclusion")])
+    conclusion = get_llm().invoke([instructions]+[HumanMessage(content=f"Write the report conclusion")])
     return {"conclusion": conclusion.content}
 
 def finalize_report(state: ResearchGraphState):
-    """ The is the "reduce" step where we gather all the sections, combine them, and reflect on them to write the intro/conclusion """
-    # Save full final report
-    content = state["content"]
-    if content.startswith("## Insights"):
-        content = content.strip("## Insights")
-    if "## Sources" in content:
-        try:
-            content, sources = content.split("\n## Sources\n")
-        except:
-            sources = None
-    else:
-        sources = None
-
-    final_report = state["introduction"] + "\n\n---\n\n" + content + "\n\n---\n\n" + state["conclusion"]
-    if sources is not None:
-        final_report += "\n\n## Sources\n" + sources
+    """Move the consolidated sources after the conclusion."""
+    content = re.sub(r"\A## Insights[ \t]*\r?\n", "", state["content"])
+    parts = re.split(r"(?m)^## Sources[ \t]*\r?$", content, maxsplit=1)
+    final_report = "\n\n---\n\n".join(
+        [state["introduction"], parts[0].strip(), state["conclusion"]]
+    )
+    if len(parts) == 2 and parts[1].strip():
+        final_report += "\n\n## Sources\n" + parts[1].strip()
     return {"final_report": final_report}

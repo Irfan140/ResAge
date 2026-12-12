@@ -179,7 +179,7 @@ Press **Enter** to approve, or type feedback (e.g. `add a legal perspective`) to
 | Variable | Required | Purpose |
 |---|---:|---|
 | `OPENAI_API_KEY` | Yes | Authenticates the chat model |
-| `TAVILY_API_KEY` | Yes | Authenticates web search |
+| `TAVILY_API_KEY` | Full reports only | Authenticates web search |
 | `OPENAI_MODEL` | No | Chat model name (default: `gpt-4o`) |
 | `MODEL_TEMPERATURE` | No | Model temperature (default: `0`) |
 | `TAVILY_MAX_RESULTS` | No | Results per search (default: `3`) |
@@ -217,7 +217,7 @@ With LangSmith variables set, no code changes are needed — tracing is automati
 
 ## Limitations
 
-- Requires valid OpenAI and Tavily API keys; a full report makes many API calls.
+- Analyst generation requires an OpenAI key. Full reports also require a Tavily key and make multiple API calls.
 - Report quality depends on topic specificity and Tavily result quality.
 - Analyst personas are generic (`Agent 1…N`) by design — depth comes from roles/descriptions, not names.
 - Checkpoints are in-memory: each CLI invocation starts fresh (no cross-run resume).
