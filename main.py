@@ -17,6 +17,7 @@ from uuid import uuid4
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langgraph.checkpoint.sqlite import SqliteSaver
 from src.utils.usage import record_usage
+from src.utils.progress import ProgressHandler
 
 from langgraph.types import Command
 
@@ -56,14 +57,15 @@ def _parse_args(argv=None):
 def _prompt_for_feedback(payload) -> str:
     """Show the generated analysts and ask the user to approve or revise."""
     analysts = payload.get("analysts", []) if isinstance(payload, dict) else []
-    print(f"\n{payload.get('question', 'Review the analysts:')}\n")
+    print(f"\n{payload.get('question', 'Review the analysts:')}\n", file=sys.stderr)
     for i, analyst in enumerate(analysts, 1):
         data = analyst.model_dump() if hasattr(analyst, "model_dump") else analyst
-        print(f"{i}. {data.get('name', 'Unknown')} — {data.get('role', '')}")
-        print(f"   Affiliation: {data.get('affiliation', '')}")
-        print(f"   {data.get('description', '')}\n")
-    print(payload.get("instructions", ""))
-    return input('Approve [Enter] or type feedback to regenerate analysts: ')
+        print(f"{i}. {data.get('name', 'Unknown')} — {data.get('role', '')}", file=sys.stderr)
+        print(f"   Affiliation: {data.get('affiliation', '')}", file=sys.stderr)
+        print(f"   {data.get('description', '')}\n", file=sys.stderr)
+    print(payload.get("instructions", ""), file=sys.stderr)
+    print("Approve [Enter] or type feedback to regenerate analysts: ", end="", file=sys.stderr, flush=True)
+    return input()
 
 
 def _invoke_with_resume(graph, initial_state, config):
@@ -105,7 +107,7 @@ def _run_graph(builder, name, initial_state, thread_id):
         config["run_name"] = f"{name.replace('_', '-')}-cli: {topic[:50]}"
         print(f"Thread ID: {thread_id}", file=sys.stderr)
         usage = UsageMetadataCallbackHandler()
-        config["callbacks"] = [usage]
+        config["callbacks"] = [usage, ProgressHandler()]
         try:
             return _invoke_with_resume(graph, initial_state, config)
         finally:

@@ -1,5 +1,6 @@
 import unittest
 import tempfile
+from io import StringIO
 from unittest.mock import patch
 
 from langchain.messages import AIMessage
@@ -43,8 +44,12 @@ class GraphTests(unittest.TestCase):
         ]
         model.invoke.side_effect = lambda messages: AIMessage(content="Text")
         search.invoke.return_value = {"results": [{"url": "url", "content": "data"}]}
-        with tracing_context(enabled=False), patch("builtins.print"):
+        with patch("sys.stderr", new_callable=StringIO) as progress, patch("sys.stdout", new_callable=StringIO) as output:
             report = _run_deep_agent("topic", 2, 1, "turn-test")
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("Generating analysts", progress.getvalue())
+        self.assertIn("Agent 1 · Searching the web", progress.getvalue())
+        self.assertIn("Assembling report", progress.getvalue())
         self.assertEqual(search.invoke.call_count, 2)
         self.assertEqual(report, "Text\n\n---\n\nText\n\n---\n\nText")
         requests = [call.args[0][-1].content for call in model.invoke.call_args_list]

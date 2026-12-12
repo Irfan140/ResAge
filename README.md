@@ -163,6 +163,8 @@ Press **Enter** to approve, or type feedback (e.g. `add a legal perspective`) to
 
 ## Resume a run
 
+Live stage updates, analyst prompts, and usage summaries go to stderr. Redirect stdout to capture just the Markdown report.
+
 The CLI prints a thread ID when starting. Give it a memorable ID or use the generated one.
 
 ```bash
