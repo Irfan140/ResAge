@@ -66,6 +66,8 @@ c. Sources (### header)
         
 6. In the Sources section:
 - Include all sources used in your report
+- Use one unique number per URL. Write each source as [number] followed by a space and the full URL.
+- Use separate brackets for each reference in the summary, such as [1][2].
 - Provide full links to relevant websites or specific document paths
 - Separate each source by a newline. Use two spaces at the end of each line to create a newline in Markdown.
 - It will look like:
@@ -111,12 +113,9 @@ To format your report:
 3. Use no sub-heading. 
 4. Start your report with a single title header: ## Insights
 5. Do not mention any analyst names in your report.
-6. Preserve any citations in the memos, which will be annotated in brackets, for example [1] or [2].
-7. Create a final, consolidated list of sources and add to a Sources section with the `## Sources` header.
-8. List your sources in order and do not repeat.
-
-[1] Source 1
-[2] Source 2
+6. Keep the exact bracketed citation numbers attached to each supporting claim, e.g. [1][3].
+7. Citation numbers are global across memos. Never renumber them or invent new ones.
+8. Write only the body. The application appends the Sources section.
 
 Here are the memos from your analysts to build your report from: 
 
@@ -141,5 +140,7 @@ For your introduction, create a compelling title and use the # header for the ti
 For your introduction, use ## Introduction as the section header. 
 
 For your conclusion, use ## Conclusion as the section header.
+
+Leave citations and the source list to the report body.
 
 Here are the sections to reflect on for writing: {formatted_str_sections}"""

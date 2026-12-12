@@ -2,6 +2,7 @@ import re
 import time
 from html import escape
 
+from src.utils.citations import append_sources, prepare_memos
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
 from src.utils.objects import Perspectives, Analyst
 from src.utils.models import get_llm, get_search
@@ -251,12 +252,12 @@ def write_report(state: ResearchGraphState):
     topic = state["topic"]
 
     # Concat all sections together
-    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    formatted_str_sections, sources = prepare_memos(sections)
 
     # Summarize the sections into a final report
     system_message = report_writer_instructions.format(topic=topic, context=formatted_str_sections)
     report = get_llm().invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Write a report based upon these memos.")])
-    return {"content": report.content}
+    return {"content": report.content, "report_sources": sources}
 
 def write_introduction(state: ResearchGraphState):
     # Full set of sections
@@ -264,7 +265,7 @@ def write_introduction(state: ResearchGraphState):
     topic = state["topic"]
 
     # Concat all sections together
-    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    formatted_str_sections, _ = prepare_memos(sections)
 
     # Summarize the sections into a final report
 
@@ -279,7 +280,7 @@ def write_conclusion(state: ResearchGraphState):
     topic = state["topic"]
 
     # Concat all sections together
-    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    formatted_str_sections, _ = prepare_memos(sections)
 
     # Summarize the sections into a final report
 
@@ -294,6 +295,8 @@ def finalize_report(state: ResearchGraphState):
     final_report = "\n\n---\n\n".join(
         [state["introduction"], parts[0].strip(), state["conclusion"]]
     )
-    if len(parts) == 2 and parts[1].strip():
+    if "report_sources" in state:
+        final_report = append_sources(final_report, state["report_sources"])
+    elif len(parts) == 2 and parts[1].strip():
         final_report += "\n\n## Sources\n" + parts[1].strip()
     return {"final_report": final_report}

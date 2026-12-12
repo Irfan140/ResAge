@@ -32,6 +32,7 @@ class ResearchGraphState(TypedDict):
     analysts: List[Analyst] # Analyst asking questions
     sections: Annotated[list, operator.add] # Send() API key
     introduction: str # Introduction for the final report
+    report_sources: NotRequired[list[str]]
     content: str # Content for the final report
     conclusion: str # Conclusion for the final report
     final_report: str # Final report
