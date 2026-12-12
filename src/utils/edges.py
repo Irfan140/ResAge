@@ -1,3 +1,4 @@
+from src.utils.config import MAX_NUM_TURNS
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState
 from typing import Literal
 from langchain.messages import AIMessage
@@ -24,7 +25,7 @@ def route_messages(state: InterviewState, name: str = "expert"):
 
     # Get messages
     messages = state["messages"]
-    max_num_turns = state.get('max_num_turns',2)
+    max_num_turns = state.get('max_num_turns', MAX_NUM_TURNS)
 
     # Check the number of expert answers
     num_responses = len([m for m in messages if isinstance(m, AIMessage) and m.name == name])
@@ -54,6 +55,7 @@ def initiate_all_interviews(state: ResearchGraphState):
     else:
         topic = state["topic"]
         return [Send("conduct_interview", {"analyst": analyst,
+                                           "max_num_turns": state.get("max_num_turns", MAX_NUM_TURNS),
                                            "messages": [HumanMessage(
                                                content=f"So you said you were writing an article on {topic}?"
                                            )
