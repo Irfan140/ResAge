@@ -198,8 +198,8 @@ def generate_answer(state: InterviewState):
 
 search_instructions_system_message = SystemMessage(content=search_instructions)
 
-def _run_tavily_search(state: InterviewState):
-    """ Shared web-search implementation used by both parallel search nodes. """
+def search_web(state: InterviewState):
+    """Generate one search query per interview turn."""
 
     # Search query
     structured_llm = get_llm().with_structured_output(SearchQuery)
@@ -221,15 +221,6 @@ def _run_tavily_search(state: InterviewState):
         documents.append(f'<Document href="{url}">\n{content}\n</Document>')
     return {"context": documents}
 
-
-# nodes (kept as two names so the interview graph can fan out parallel retrieval)
-def search_web(state: InterviewState):
-    """ Retrieve docs from web search """
-    return _run_tavily_search(state)
-
-def search_web2(state: InterviewState):
-    """ Retrieve docs from web search (second parallel retrieval branch) """
-    return _run_tavily_search(state)
 
 def write_report(state: ResearchGraphState):
     # Full set of sections

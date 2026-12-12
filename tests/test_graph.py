@@ -18,13 +18,13 @@ class GraphTests(unittest.TestCase):
         analyst = Analyst(name="Lee", role="Researcher", description="Focus", affiliation="Lab")
         model.with_structured_output.return_value.invoke.side_effect = [
             Perspectives(analysts=[analyst] * 3),
-            *[SearchQuery(search_query="topic") for _ in range(4)],
+            *[SearchQuery(search_query="topic") for _ in range(2)],
         ]
         model.invoke.side_effect = lambda messages: AIMessage(content="Text")
         search.invoke.return_value = {"results": [{"url": "url", "content": "data"}]}
         with tracing_context(enabled=False), patch("builtins.print"):
             report = _run_deep_agent("topic", 2, 1, "turn-test")
-        self.assertEqual(search.invoke.call_count, 4)
+        self.assertEqual(search.invoke.call_count, 2)
         self.assertEqual(report, "Text\n\n---\n\nText\n\n---\n\nText")
         requests = [call.args[0][-1].content for call in model.invoke.call_args_list]
         memos = [request for request in requests if request.startswith("Use the interview")]

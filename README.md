@@ -30,7 +30,7 @@ Everything is orchestrated as explicit LangGraph state machines, and every run i
 - **Analyst generation** — configurable persona count, Pydantic-validated (`Analyst` / `Perspectives`), generic `Agent N` naming with descriptions rewritten to match.
 - **Human-in-the-loop** — terminal approval gate before any expensive retrieval happens.
 - **Parallel interviews** — one interview subgraph per analyst, fanned out with the `Send` API.
-- **Grounded answers** — dual parallel Tavily search branches per interview turn; expert answers cite sources.
+- **Grounded answers** — one Tavily search per interview turn; expert answers cite sources.
 - **Map-reduce reporting** — per-analyst sections reduced into body, intro, conclusion, and final assembly.
 - **LangSmith tracing** — every CLI run appears in your dashboard with a topic-based run name and tags.
 - **Zero-config checkpointing** — in-memory checkpointer with project types registered, so interrupt/resume works out of the box.
@@ -45,7 +45,7 @@ Research topic
   -> human_feedback             (YOU approve, or send feedback to regenerate)
   -> conduct_interview x N      (parallel, one subgraph per analyst)
        -> ask_question
-       -> search_web + search_web2   (parallel Tavily retrieval)
+       -> search_web                 (Tavily retrieval)
        -> answer_question       (expert answers using only retrieved context)
        -> repeat until max turns, then save_interview -> write_section
   -> write_report               (consolidated body)
