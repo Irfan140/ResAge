@@ -52,9 +52,12 @@ def _genericize_analyst(analyst, index: int):
             replacements.add(f"{title}. {surname}")
             replacements.add(f"{title} {surname}")
 
-    for old in sorted(replacements, key=len, reverse=True):
-        if old:
-            description = description.replace(old, new_name)
+    # Match whole names once so "Li" leaves "Linux" intact and "Agent"
+    # cannot replace text introduced by a previous substitution.
+    if old_name.strip():
+        names = sorted(replacements, key=len, reverse=True)
+        pattern = r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)"
+        description = re.sub(pattern, new_name, description)
 
     return analyst.model_copy(update={"name": new_name, "description": description})
 
@@ -78,11 +81,14 @@ def create_analysts(state: GenerateAnalystsState):
     # Generate question 
     analysts = structured_llm.invoke([SystemMessage(content=system_message)]+[HumanMessage(content="Generate the set of analysts.")])
 
+    if not analysts or not analysts.analysts:
+        raise ValueError("The model returned no analysts. Try again with a more specific topic.")
+
     # Use generic sequential names instead of LLM-generated ones
     # (descriptions are updated to match, so no stale names leak through)
     named_analysts = [
         _genericize_analyst(analyst, i)
-        for i, analyst in enumerate(analysts.analysts)
+        for i, analyst in enumerate(analysts.analysts[:max_analysts])
     ]
 
     # Write the list of analysis to state

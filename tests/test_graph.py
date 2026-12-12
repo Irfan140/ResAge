@@ -15,7 +15,7 @@ class GraphTests(unittest.TestCase):
         model, search = model.return_value, search.return_value
         analyst = Analyst(name="Lee", role="Researcher", description="Focus", affiliation="Lab")
         model.with_structured_output.return_value.invoke.side_effect = [
-            Perspectives(analysts=[analyst, analyst]),
+            Perspectives(analysts=[analyst] * 3),
             *[SearchQuery(search_query="topic") for _ in range(4)],
         ]
         model.invoke.side_effect = lambda messages: AIMessage(content="Text")
