@@ -27,7 +27,14 @@ def _parse_args(argv=None):
     parser.add_argument("--max-turns", type=int, default=MAX_NUM_TURNS, help="Max interview turns per analyst.")
     parser.add_argument("--thread-id", default="research-cli-1", help="Thread ID for the graph run.")
     parser.add_argument("--output", default=None, help="Optional path to save the final Markdown report.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if not args.topic.strip():
+        parser.error("--topic cannot be blank")
+    if args.max_analysts < 1:
+        parser.error("--max-analysts must be positive")
+    if args.graph == "deep_agent" and args.max_turns < 1:
+        parser.error("--max-turns must be positive")
+    return args
 
 
 def _prompt_for_feedback(payload) -> str:
@@ -93,7 +100,7 @@ def main(argv=None) -> int:
     args = _parse_args(argv)
 
     try:
-        require_api_keys()
+        require_api_keys(web_search=args.graph == "deep_agent")
     except RuntimeError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

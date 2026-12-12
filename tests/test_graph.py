@@ -9,9 +9,10 @@ from main import _run_deep_agent
 
 class GraphTests(unittest.TestCase):
     @patch("builtins.input", return_value="")
-    @patch("src.utils.nodes.tavily_search")
-    @patch("src.utils.nodes.llm")
+    @patch("src.utils.nodes.get_search")
+    @patch("src.utils.nodes.get_llm")
     def test_each_analyst_obeys_turn_limit(self, model, search, _input):
+        model, search = model.return_value, search.return_value
         analyst = Analyst(name="Lee", role="Researcher", description="Focus", affiliation="Lab")
         model.with_structured_output.return_value.invoke.side_effect = [
             Perspectives(analysts=[analyst, analyst]),

@@ -56,7 +56,7 @@ def make_checkpointer():
     return InMemorySaver(serde=serde)
 
 
-def require_api_keys() -> None:
+def require_api_keys(*, web_search: bool = True) -> None:
     """Raise a helpful error if required keys are missing."""
     missing = [
         name
@@ -64,7 +64,7 @@ def require_api_keys() -> None:
             ("OPENAI_API_KEY", OPENAI_API_KEY),
             ("TAVILY_API_KEY", TAVILY_API_KEY),
         )
-        if not value
+        if (web_search or name == "OPENAI_API_KEY") and not value.strip()
     ]
     if missing:
         raise RuntimeError(
