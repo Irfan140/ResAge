@@ -22,7 +22,7 @@ class InterviewState(MessagesState, InterviewOutput):
     interview: str # Interview transcript
 
 class SearchQuery(BaseModel):
-    search_query: str = Field(None, description="Search query for retrieval.")
+    search_query: str = Field(description="Search query for retrieval.")
 
 class ResearchGraphState(TypedDict):
     max_num_turns: NotRequired[int]

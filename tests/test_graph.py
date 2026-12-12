@@ -2,6 +2,8 @@ import unittest
 from unittest.mock import patch
 
 from langchain.messages import AIMessage
+from langsmith import tracing_context
+from src.utils.nodes import search_web
 from src.utils.objects import Analyst, Perspectives
 from src.utils.states import SearchQuery
 from main import _run_deep_agent
@@ -20,6 +22,23 @@ class GraphTests(unittest.TestCase):
         ]
         model.invoke.side_effect = lambda messages: AIMessage(content="Text")
         search.invoke.return_value = {"results": [{"url": "url", "content": "data"}]}
-        report = _run_deep_agent("topic", 2, 1, "turn-test")
+        with tracing_context(enabled=False), patch("builtins.print"):
+            report = _run_deep_agent("topic", 2, 1, "turn-test")
         self.assertEqual(search.invoke.call_count, 4)
         self.assertEqual(report, "Text\n\n---\n\nText\n\n---\n\nText")
+        requests = [call.args[0][-1].content for call in model.invoke.call_args_list]
+        memos = [request for request in requests if request.startswith("Use the interview")]
+        self.assertEqual(len(memos), 2)
+        for memo in memos:
+            self.assertIn("AI: Text", memo)
+            self.assertEqual(memo.count('<Document href="url">\ndata\n</Document>'), 1)
+
+    @patch("src.utils.nodes.get_search")
+    @patch("src.utils.nodes.get_llm")
+    def test_search_error_is_not_treated_as_empty_evidence(self, model, search):
+        model.return_value.with_structured_output.return_value.invoke.return_value = SearchQuery(
+            search_query="topic"
+        )
+        search.return_value.invoke.return_value = {"error": "unavailable"}
+        with self.assertRaisesRegex(RuntimeError, "Tavily"):
+            search_web({"messages": []})

@@ -1,4 +1,5 @@
 import re
+from html import escape
 
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
 from src.utils.objects import Perspectives, Analyst
@@ -156,15 +157,18 @@ def write_section(state: InterviewState):
     """ Node to answer a question """
     # Get state
     interview = state["interview"]
-    context = state["context"]
+    context = "\n\n---\n\n".join(dict.fromkeys(state["context"]))
     analyst = state["analyst"]
 
     if isinstance(analyst, dict):
             analyst = Analyst.model_validate(analyst)
 
-    # Write section using either the gathered source docs from interview (context) or the interview itself (interview)
     system_message = section_writer_instructions.format(focus=analyst.description)
-    section = get_llm().invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Use this source to write your section: {context}")])
+    request = HumanMessage(content=(
+        "Use the interview to identify key findings. Cite only the source documents.\n\n"
+        f"Interview\n{interview}\n\nSource documents\n{context}"
+    ))
+    section = get_llm().invoke([SystemMessage(content=system_message), request])
 
     # Append it to state
     return {"sections": [section.content]}
@@ -176,7 +180,7 @@ def generate_answer(state: InterviewState):
     # Get state
     analyst = state["analyst"]
     messages = state["messages"]
-    context = state["context"]
+    context = "\n\n---\n\n".join(dict.fromkeys(state["context"]))
 
     if isinstance(analyst, dict):
             analyst = Analyst.model_validate(analyst)
@@ -201,24 +205,22 @@ def _run_tavily_search(state: InterviewState):
     structured_llm = get_llm().with_structured_output(SearchQuery)
     search_query = structured_llm.invoke([search_instructions_system_message]+state['messages'])
 
-    # Search
-    data = get_search().invoke({"query": search_query.search_query})
-    if isinstance(data, dict):
-        search_docs = data.get("results", [])
-    elif isinstance(data, list):
-        search_docs = data
-    else:
-        search_docs = []
+    if not search_query or not search_query.search_query.strip():
+        raise ValueError("The model returned an empty search query.")
+    data = get_search().invoke({"query": search_query.search_query.strip()})
+    results = data.get("results") if isinstance(data, dict) else data
+    if not isinstance(results, list):
+        raise RuntimeError("Tavily did not return a list of search results.")
 
-     # Format
-    formatted_search_docs = "\n\n---\n\n".join(
-        [
-            f'<Document href="{doc.get("url", "")}"/>\n{doc.get("content", "")}\n</Document>'
-            for doc in search_docs
-        ]
-    )
+    documents = []
+    for result in results:
+        if not isinstance(result, dict) or not result.get("url") or not result.get("content"):
+            continue
+        url = escape(result["url"])
+        content = escape(result["content"], quote=False)
+        documents.append(f'<Document href="{url}">\n{content}\n</Document>')
+    return {"context": documents}
 
-    return {"context": [formatted_search_docs]}
 
 # nodes (kept as two names so the interview graph can fan out parallel retrieval)
 def search_web(state: InterviewState):
