@@ -12,6 +12,8 @@ dependencies = [
     "langchain-openai>=1.6.0",
     "langchain-tavily>=0.2.18",
     "langgraph>=1.2.11",
-    "langgraph-cli[inemem,inmem]>=0.4.31",
+    "langgraph-cli[inmem]>=0.4.31",
     "langsmith>=0.12.1",
+    "langgraph-checkpoint-sqlite>=3.2.0",
+    "rich>=15.0.0",
 ]

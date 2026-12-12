@@ -30,10 +30,10 @@ Everything is orchestrated as explicit LangGraph state machines, and every run i
 - **Analyst generation** — configurable persona count, Pydantic-validated (`Analyst` / `Perspectives`), generic `Agent N` naming with descriptions rewritten to match.
 - **Human-in-the-loop** — terminal approval gate before any expensive retrieval happens.
 - **Parallel interviews** — one interview subgraph per analyst, fanned out with the `Send` API.
-- **Grounded answers** — dual parallel Tavily search branches per interview turn; expert answers cite sources.
+- **Grounded answers** — one Tavily search per interview turn; expert answers cite sources.
 - **Map-reduce reporting** — per-analyst sections reduced into body, intro, conclusion, and final assembly.
 - **LangSmith tracing** — every CLI run appears in your dashboard with a topic-based run name and tags.
-- **Zero-config checkpointing** — in-memory checkpointer with project types registered, so interrupt/resume works out of the box.
+- **Zero-config checkpointing** — the CLI saves progress in SQLite across restarts.
 
 ---
 
@@ -45,7 +45,7 @@ Research topic
   -> human_feedback             (YOU approve, or send feedback to regenerate)
   -> conduct_interview x N      (parallel, one subgraph per analyst)
        -> ask_question
-       -> search_web + search_web2   (parallel Tavily retrieval)
+       -> search_web                 (Tavily retrieval)
        -> answer_question       (expert answers using only retrieved context)
        -> repeat until max turns, then save_interview -> write_section
   -> write_report               (consolidated body)
@@ -161,15 +161,31 @@ Press **Enter** to approve, or type feedback (e.g. `add a legal perspective`) to
 
 ---
 
+## Resume a run
+
+Live stage updates, analyst prompts, and usage summaries go to stderr. Redirect stdout to capture just the Markdown report.
+
+The CLI prints a thread ID when starting. Give it a memorable ID or use the generated one.
+
+```bash
+uv run python main.py --topic "Urban cooling" --thread-id cooling
+uv run python main.py --resume cooling --output report.md
+```
+
+Use the same working directory and graph, including `--graph create_analysts` for analyst-only runs. Completed threads return their saved output. An interrupted step may repeat API calls. Run only one process per thread at a time.
+
+Checkpoints include research content in plaintext. Keep `.resage/checkpoints.sqlite3` private or set `RESAGE_DB` to a trusted local path. The Python graph exports use in-memory storage by default.
+
 ## CLI Reference
 
 | Flag | Required | Default | Description |
 |---|---|---|---|
-| `--topic` | Yes | — | Research topic to investigate |
+| `--topic` | New runs | — | Research topic to investigate |
 | `--max-analysts` | No | `3` | Number of analyst personas |
 | `--graph` | No | `deep_agent` | `deep_agent` (full report) or `create_analysts` (personas only) |
 | `--max-turns` | No | `2` | Max interview turns per analyst |
-| `--thread-id` | No | `research-cli-1` | Checkpoint thread for the run |
+| `--thread-id` | No | Generated UUID | Checkpoint thread for the run |
+| `--resume ID` | Saved runs | — | Resume a thread using its original graph and saved settings |
 | `--output` | No | — | Save the final Markdown report to this path |
 
 ---
@@ -220,15 +236,12 @@ With LangSmith variables set, no code changes are needed — tracing is automati
 - Analyst generation requires an OpenAI key. Full reports also require a Tavily key and make multiple API calls.
 - Report quality depends on topic specificity and Tavily result quality.
 - Analyst personas are generic (`Agent 1…N`) by design — depth comes from roles/descriptions, not names.
-- Checkpoints are in-memory: each CLI invocation starts fresh (no cross-run resume).
 - Generated reports are research drafts — review before business, academic, legal, medical, or financial use.
 
 ---
 
 ## Future Improvements
 
-- Persistent checkpointer (SQLite/Postgres) for cross-run resume.
-- Automated tests for routing, name genericization, and report assembly.
 - Persisted run history and report library.
 - Streamlit or FastAPI interface for non-technical users.
 
@@ -244,3 +257,13 @@ With LangSmith variables set, no code changes are needed — tracing is automati
 ## License
 
 MIT. Use it, extend it, and build on it.
+
+## Token usage and cost
+
+The CLI records reported input and output tokens in SQLite and prints cumulative estimates to stderr at the end of each session, including graceful interruptions. Estimates exclude Tavily and calls without usage metadata. A hard stop can lose the current session's usage.
+
+Default text rates follow [OpenAI's GPT-4o pricing](https://developers.openai.com/api/docs/models/gpt-4o). For other models, set `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The optional `CACHED_INPUT_USD_PER_MILLION` defaults to the standard input rate for custom models. Unpriced calls make the total cost unavailable.
+
+## Tests
+
+Run `uv sync --locked` and `uv run --no-sync python -m unittest discover -v`. GitHub Actions runs the offline tests and checks CLI startup on pushes and pull requests. Tests use temporary databases and mocked providers. They require no API keys.

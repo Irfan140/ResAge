@@ -1,4 +1,5 @@
 import re
+import time
 from html import escape
 
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
@@ -198,8 +199,33 @@ def generate_answer(state: InterviewState):
 
 search_instructions_system_message = SystemMessage(content=search_instructions)
 
-def _run_tavily_search(state: InterviewState):
-    """ Shared web-search implementation used by both parallel search nodes. """
+def _search_results(query: str):
+    """Tavily can return provider exceptions in an error field."""
+    for attempt in range(3):
+        try:
+            data = get_search().invoke({"query": query})
+            if isinstance(data, dict) and "error" in data:
+                error = data["error"]
+                raise error if isinstance(error, Exception) else ValueError(str(error))
+            results = data.get("results") if isinstance(data, dict) else data
+            if not isinstance(results, list):
+                raise ValueError("Invalid result format")
+            return results
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            match = re.match(r"Error (\d{3}):", str(exc))
+            if match:
+                status = int(match[1])
+            transient = (status in (408, 429) or 500 <= (status or 0) < 600
+                         or (status is None and isinstance(exc, OSError)))
+            if not transient or attempt == 2:
+                detail = f"HTTP {status}" if status else type(exc).__name__
+                raise RuntimeError(f"Tavily search failed ({detail}).") from exc
+            time.sleep(2 ** attempt)
+
+
+def search_web(state: InterviewState):
+    """Generate one search query per interview turn."""
 
     # Search query
     structured_llm = get_llm().with_structured_output(SearchQuery)
@@ -207,10 +233,7 @@ def _run_tavily_search(state: InterviewState):
 
     if not search_query or not search_query.search_query.strip():
         raise ValueError("The model returned an empty search query.")
-    data = get_search().invoke({"query": search_query.search_query.strip()})
-    results = data.get("results") if isinstance(data, dict) else data
-    if not isinstance(results, list):
-        raise RuntimeError("Tavily did not return a list of search results.")
+    results = _search_results(search_query.search_query.strip())
 
     documents = []
     for result in results:
@@ -221,15 +244,6 @@ def _run_tavily_search(state: InterviewState):
         documents.append(f'<Document href="{url}">\n{content}\n</Document>')
     return {"context": documents}
 
-
-# nodes (kept as two names so the interview graph can fan out parallel retrieval)
-def search_web(state: InterviewState):
-    """ Retrieve docs from web search """
-    return _run_tavily_search(state)
-
-def search_web2(state: InterviewState):
-    """ Retrieve docs from web search (second parallel retrieval branch) """
-    return _run_tavily_search(state)
 
 def write_report(state: ResearchGraphState):
     # Full set of sections
