@@ -6,7 +6,7 @@ from html import escape
 from src.utils.citations import append_sources, prepare_memos, validate_memo, validate_body
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
 from src.utils.objects import Perspectives, Analyst
-from src.utils.models import get_llm, get_search
+from src.utils.models import get_llm, tavily_search
 from langchain.messages import SystemMessage, HumanMessage
 from src.utils.prompts import (
     analyst_instructions,
@@ -219,22 +219,15 @@ def generate_answer(state: InterviewState):
 search_instructions_system_message = SystemMessage(content=search_instructions)
 
 def _search_results(query: str):
-    """Tavily can return provider exceptions in an error field."""
+    """Retry network errors, rate limits and transient server failures."""
     for attempt in range(3):
         try:
-            data = get_search().invoke({"query": query})
-            if isinstance(data, dict) and "error" in data:
-                error = data["error"]
-                raise error if isinstance(error, Exception) else ValueError(str(error))
-            results = data.get("results") if isinstance(data, dict) else data
+            results = tavily_search(query)
             if not isinstance(results, list):
                 raise ValueError("Invalid result format")
             return results
         except Exception as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
-            match = re.match(r"Error (\d{3}):", str(exc))
-            if match:
-                status = int(match[1])
             transient = (status in (408, 429) or 500 <= (status or 0) < 600
                          or (status is None and isinstance(exc, OSError)))
             if not transient or attempt == 2:

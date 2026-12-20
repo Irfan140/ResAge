@@ -8,6 +8,7 @@ Examples:
 
 import argparse
 import sys
+import tomllib
 import os
 import sqlite3
 from contextlib import closing
@@ -25,7 +26,10 @@ from src.utils.config import MAX_ANALYSTS, MAX_NUM_TURNS, checkpoint_serializer,
 
 
 def _parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Run the LangGraph research assistant.")
+    parser = argparse.ArgumentParser(description="Run the ResAge research assistant.")
+    with Path(__file__).with_name("pyproject.toml").open("rb") as metadata:
+        version = tomllib.load(metadata)["project"]["version"]
+    parser.add_argument("--version", action="version", version=f"ResAge {version}")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--resume", metavar="ID", help="Continue a saved thread for the selected graph.")
     action.add_argument("--topic", help="Research topic to investigate.")
