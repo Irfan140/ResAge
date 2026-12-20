@@ -12,7 +12,17 @@ from main import _run_deep_agent, _run_create_analysts
 
 
 class GraphTests(unittest.TestCase):
+    @patch("main.require_api_keys", side_effect=AssertionError("unexpected key check"))
+    @patch("main._run_graph", return_value={"final_report": "done"})
+    @patch("builtins.print")
+    def test_completed_cli_resume_needs_no_keys(self, output, graph, keys):
+        from main import main
+        self.assertEqual(main(["--resume", "saved"]), 0)
+        output.assert_called_once_with("done")
+
     def setUp(self):
+        self.enterContext(patch("src.utils.config.OPENAI_API_KEY", "test"))
+        self.enterContext(patch("src.utils.config.TAVILY_API_KEY", "test"))
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict("os.environ", RESAGE_DB=f"{folder}/runs.db"))
         self.enterContext(tracing_context(enabled=False))

@@ -47,10 +47,10 @@ def _parse_args(argv=None):
     args.thread_id = args.resume or args.thread_id or uuid4().hex
     if args.topic is not None and not args.topic.strip():
         parser.error("--topic cannot be blank")
-    if args.max_analysts < 1:
-        parser.error("--max-analysts must be positive")
-    if args.graph == "deep_agent" and args.max_turns < 1:
-        parser.error("--max-turns must be positive")
+    if not args.resume and not 1 <= args.max_analysts <= 10:
+        parser.error("--max-analysts must be between 1 and 10")
+    if not args.resume and args.graph == "deep_agent" and not 1 <= args.max_turns <= 10:
+        parser.error("--max-turns must be between 1 and 10")
     return args
 
 
@@ -79,8 +79,21 @@ def _invoke_with_resume(graph, initial_state, config):
     return result
 
 
+def _database_path():
+    return Path(os.getenv("RESAGE_DB", ".resage/checkpoints.sqlite3")).expanduser().resolve()
+
+
+def _check_output(output):
+    target = Path(output).resolve()
+    db = _database_path()
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        protected = Path(str(db) + suffix)
+        if target == protected or (target.exists() and protected.exists() and target.samefile(protected)):
+            raise ValueError("Choose an output path separate from the checkpoint database.")
+
+
 def _run_graph(builder, name, initial_state, thread_id):
-    path = Path(os.getenv("RESAGE_DB", ".resage/checkpoints.sqlite3")).expanduser()
+    path = _database_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = {
         "configurable": {"thread_id": f"{name}:{thread_id}"},
@@ -95,6 +108,7 @@ def _run_graph(builder, name, initial_state, thread_id):
                 raise ValueError(f"No saved {name} run for {thread_id}.")
             if not snapshot.next:
                 return snapshot.values
+            require_api_keys(web_search=name == "deep_agent")
             topic = snapshot.values.get("topic", "resume")
             initial_state = None
             if snapshot.interrupts:
@@ -144,13 +158,17 @@ def main(argv=None) -> int:
     args = _parse_args(argv)
 
     try:
-        require_api_keys(web_search=args.graph == "deep_agent")
+        if args.output:
+            _check_output(args.output)
+        if not args.resume:
+            require_api_keys(web_search=args.graph == "deep_agent")
         if args.graph == "create_analysts":
             report = _run_create_analysts(args.topic, args.max_analysts, args.thread_id)
         else:
             report = _run_deep_agent(args.topic, args.max_analysts, args.max_turns, args.thread_id)
 
         if args.output:
+            _check_output(args.output)
             with open(args.output, "w", encoding="utf-8") as fh:
                 fh.write(report)
             print(f"Report saved to {args.output}")

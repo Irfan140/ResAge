@@ -21,7 +21,7 @@ ResAge (Research Agent) runs an analyst-interview research workflow end to end f
 3. **Runs parallel interviews** — each analyst questions an expert, retrieves web context via Tavily, and writes a memo section.
 4. **Synthesizes a final report** — body, introduction, conclusion, and consolidated sources in Markdown.
 
-Everything is orchestrated as explicit LangGraph state machines, and every run is traced in LangSmith.
+Everything is orchestrated as explicit LangGraph state machines, with optional LangSmith tracing.
 
 ---
 
@@ -32,7 +32,7 @@ Everything is orchestrated as explicit LangGraph state machines, and every run i
 - **Parallel interviews** — one interview subgraph per analyst, fanned out with the `Send` API.
 - **Grounded answers** — one Tavily search per interview turn; expert answers cite sources.
 - **Map-reduce reporting** — per-analyst sections reduced into body, intro, conclusion, and final assembly.
-- **LangSmith tracing** — every CLI run appears in your dashboard with a topic-based run name and tags.
+- **LangSmith tracing** — when enabled, each CLI run appears in your dashboard with a topic-based run name and tags.
 - **Zero-config checkpointing** — the CLI saves progress in SQLite across restarts.
 
 ---
@@ -128,7 +128,7 @@ MAX_NUM_TURNS=2
 MAX_ANALYSTS=3
 
 # Optional: LangSmith tracing
-LANGSMITH_TRACING=true
+LANGSMITH_TRACING=false
 LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 LANGSMITH_API_KEY=your_langsmith_api_key_here
 LANGSMITH_PROJECT=ResAge
@@ -212,7 +212,7 @@ Load order: process environment → `.env` → `.env.development` (first set win
 
 ## Tracing
 
-With LangSmith variables set, no code changes are needed — tracing is automatic. CLI runs show up under your project named e.g. `deep-agent-cli: <topic>` with `cli` / `deep_agent` tags. Checkpoint serialization is pre-registered for project types, so interrupt/resume round-trips stay warning-free now and under future strict mode.
+Tracing is off by default. Set `LANGSMITH_TRACING=true` and supply a LangSmith key to send prompts, retrieved content, and model outputs to LangSmith. CLI runs show up under your project named e.g. `deep-agent-cli: <topic>` with `cli` / `deep_agent` tags. Checkpoint serialization is pre-registered for project types, so interrupt/resume round-trips stay warning-free now and under future strict mode.
 
 ---
 
