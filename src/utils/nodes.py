@@ -1,8 +1,9 @@
 import re
+from functools import partial
 import time
 from html import escape
 
-from src.utils.citations import append_sources, prepare_memos
+from src.utils.citations import append_sources, prepare_memos, validate_memo, validate_body
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState, SearchQuery
 from src.utils.objects import Perspectives, Analyst
 from src.utils.models import get_llm, get_search
@@ -155,6 +156,21 @@ def save_interview(state: InterviewState):
     # Save to interviews key
     return {"interview": interview}
 
+def _draft(messages, validate):
+    """Repair one bad draft before LangGraph checkpoints the node output."""
+    for attempt in range(2):
+        response = get_llm().invoke(messages)
+        try:
+            validate(response.content)
+            return response.content
+        except ValueError as exc:
+            if attempt:
+                raise ValueError(f"Invalid citations. Resume to retry this step. {exc}") from exc
+            messages = [*messages, response, HumanMessage(
+                content=f"Rewrite the entire draft and correct this issue. {exc}"
+            )]
+
+
 def write_section(state: InterviewState):
     """ Node to answer a question """
     # Get state
@@ -170,10 +186,12 @@ def write_section(state: InterviewState):
         "Use the interview to identify key findings. Cite only the source documents.\n\n"
         f"Interview\n{interview}\n\nSource documents\n{context}"
     ))
-    section = get_llm().invoke([SystemMessage(content=system_message), request])
+    section = _draft(
+        [SystemMessage(content=system_message), request],
+        partial(validate_memo, documents=state["context"]),
+    )
+    return {"sections": [section]}
 
-    # Append it to state
-    return {"sections": [section.content]}
 
 def generate_answer(state: InterviewState):
 
@@ -243,6 +261,8 @@ def search_web(state: InterviewState):
         url = escape(result["url"])
         content = escape(result["content"], quote=False)
         documents.append(f'<Document href="{url}">\n{content}\n</Document>')
+    if not documents and not state.get("context"):
+        raise RuntimeError("No usable search evidence. Resume to retry the search.")
     return {"context": documents}
 
 
@@ -256,37 +276,30 @@ def write_report(state: ResearchGraphState):
 
     # Summarize the sections into a final report
     system_message = report_writer_instructions.format(topic=topic, context=formatted_str_sections)
-    report = get_llm().invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Write a report based upon these memos.")])
-    return {"content": report.content, "report_sources": sources}
+    report = _draft(
+        [SystemMessage(content=system_message), HumanMessage(content="Write a report based upon these memos.")],
+        partial(validate_body, sources=sources),
+    )
+    return {"content": report, "report_sources": sources}
+
+
+def _write_summary(state, part):
+    memos, _ = prepare_memos(state["sections"])
+    instructions = intro_conclusion_instructions.format(topic=state["topic"], formatted_str_sections=memos)
+    text = _draft(
+        [SystemMessage(content=instructions), HumanMessage(content=f"Write the report {part}")],
+        partial(validate_body, sources=None),
+    )
+    return {part: text}
+
 
 def write_introduction(state: ResearchGraphState):
-    # Full set of sections
-    sections = state["sections"]
-    topic = state["topic"]
+    return _write_summary(state, "introduction")
 
-    # Concat all sections together
-    formatted_str_sections, _ = prepare_memos(sections)
-
-    # Summarize the sections into a final report
-
-    instructions = intro_conclusion_instructions.format(topic=topic, formatted_str_sections=formatted_str_sections)
-    intro = get_llm().invoke([instructions]+[HumanMessage(content=f"Write the report introduction")])
-    return {"introduction": intro.content}
 
 def write_conclusion(state: ResearchGraphState):
+    return _write_summary(state, "conclusion")
 
-    # Full set of sections
-    sections = state["sections"]
-    topic = state["topic"]
-
-    # Concat all sections together
-    formatted_str_sections, _ = prepare_memos(sections)
-
-    # Summarize the sections into a final report
-
-    instructions = intro_conclusion_instructions.format(topic=topic, formatted_str_sections=formatted_str_sections)
-    conclusion = get_llm().invoke([instructions]+[HumanMessage(content=f"Write the report conclusion")])
-    return {"conclusion": conclusion.content}
 
 def finalize_report(state: ResearchGraphState):
     """Move the consolidated sources after the conclusion."""

@@ -59,3 +59,29 @@ def append_sources(report, sources):
         return report
     entries = [f"[{number}] {sources[index - 1]}" for index, number in numbers.items()]
     return remap(report, numbers) + "\n\n## Sources\n" + "  \n".join(entries)
+
+
+def validate_memo(section, documents):
+    """Accept only sources found in this interview's retrieval results."""
+    allowed = set()
+    for document in documents:
+        match = re.match(r'<Document href="(https?://[^"]+)">', document)
+        if match:
+            allowed.add(unescape(match[1]))
+    body, sources = prepare_memos([section])
+    if not sources or not _REFERENCE.search(body):
+        raise ValueError("Include numbered citations and a ### Sources list.")
+    if not set(sources).issubset(allowed):
+        raise ValueError("Copy each URL exactly from the retrieved documents.")
+    if re.search(r"https?://", body, re.I):
+        raise ValueError("Use bracketed citations in the body and URLs only in the source list.")
+
+
+def validate_body(body, sources):
+    if _HEADING.search(body) or re.search(r"https?://", body, re.I):
+        raise ValueError("Use bracketed citations only. Omit URLs and the Sources section.")
+    if sources is None:
+        if _REFERENCE.search(body):
+            raise ValueError("Omit citations in the introduction and conclusion.")
+    else:
+        append_sources(body, sources)
