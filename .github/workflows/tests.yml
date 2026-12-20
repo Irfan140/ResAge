@@ -18,3 +18,21 @@ jobs:
       - run: uv sync --locked --python 3.12
       - run: uv run --no-sync python -m unittest discover -v
       - run: uv run --no-sync python main.py --help
+      - run: uv run --no-sync python main.py --version
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.0.0'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish ResAge 1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 --verify-tag --title "ResAge v1.0.0" --notes-file CHANGELOG.md

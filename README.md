@@ -105,7 +105,7 @@ ResAge/
 ### 1. Install dependencies
 
 ```bash
-uv sync
+uv sync --locked
 ```
 
 ### 2. Configure environment variables
@@ -172,7 +172,7 @@ uv run python main.py --topic "Urban cooling" --thread-id cooling
 uv run python main.py --resume cooling --output report.md
 ```
 
-Use the same working directory and graph, including `--graph create_analysts` for analyst-only runs. Completed threads return their saved output. An interrupted step may repeat API calls. Run only one process per thread at a time.
+Use the same working directory and graph, including `--graph create_analysts` for analyst-only runs. Completed threads return their saved output without API keys. An interrupted step may repeat API calls. Run only one process per thread at a time.
 
 Checkpoints include research content in plaintext. Keep `.resage/checkpoints.sqlite3` private or set `RESAGE_DB` to a trusted local path. The Python graph exports use in-memory storage by default.
 
@@ -180,10 +180,11 @@ Checkpoints include research content in plaintext. Keep `.resage/checkpoints.sql
 
 | Flag | Required | Default | Description |
 |---|---|---|---|
+| `--version` | No | — | Show the installed ResAge version |
 | `--topic` | New runs | — | Research topic to investigate |
-| `--max-analysts` | No | `3` | Number of analyst personas |
+| `--max-analysts` | No | `3` | Number of analyst personas (1–10) |
 | `--graph` | No | `deep_agent` | `deep_agent` (full report) or `create_analysts` (personas only) |
-| `--max-turns` | No | `2` | Max interview turns per analyst |
+| `--max-turns` | No | `2` | Max interview turns per analyst (1–10) |
 | `--thread-id` | No | Generated UUID | Checkpoint thread for the run |
 | `--resume ID` | Saved runs | — | Resume a thread using its original graph and saved settings |
 | `--output` | No | — | Save the final Markdown report to this path |
@@ -232,6 +233,9 @@ Tracing is off by default. Set `LANGSMITH_TRACING=true` and supply a LangSmith k
 ---
 
 ## Limitations
+
+- New runs check memo URLs against each interview’s retrieved sources. Verify that the sources support the claims. Invalid citations trigger one rewrite. If that fails, resume the thread to retry the draft.
+- Tavily uses a five-second connection timeout and a 30-second read timeout per attempt. Transient failures get up to two retries.
 
 - Analyst generation requires an OpenAI key. Full reports also require a Tavily key and make multiple API calls.
 - Report quality depends on topic specificity and Tavily result quality.
